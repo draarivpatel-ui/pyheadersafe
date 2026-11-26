@@ -23,6 +23,38 @@ _TOKEN_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 
 
+def _canonical_ipv6(value: str) -> str:
+    """Serialize IPv6 consistently across Python versions.
+
+    Python 3.10 and newer preserve dotted quad notation for IPv4-mapped
+    addresses while Python 3.9 serializes the hexadecimal groups. URL host
+    canonicalization uses hexadecimal groups, so derive the compressed form
+    from the exploded representation instead of depending on stdlib version
+    behavior.
+    """
+    groups = [int(part, 16) for part in ipaddress.IPv6Address(value).exploded.split(":")]
+    best_start = -1
+    best_length = 0
+    index = 0
+    while index < len(groups):
+        if groups[index] != 0:
+            index += 1
+            continue
+        end = index
+        while end < len(groups) and groups[end] == 0:
+            end += 1
+        length = end - index
+        if length > best_length:
+            best_start = index
+            best_length = length
+        index = end
+    if best_length < 2:
+        return ":".join(format(part, "x") for part in groups)
+    left = ":".join(format(part, "x") for part in groups[:best_start])
+    right = ":".join(format(part, "x") for part in groups[best_start + best_length :])
+    return left + "::" + right
+
+
 class CORSConfigError(ValueError):
     """Raised when a CORS policy is configured unsafely."""
 
@@ -92,7 +124,7 @@ def normalize_origin(origin: str) -> str:
         if "%" in host or not re.match(r"^\[[0-9A-Fa-f:.]+\](?::[0-9]*)?$", parts.netloc):
             raise ValueError("origin host is malformed")
         try:
-            host = "[" + ipaddress.IPv6Address(host).compressed + "]"
+            host = "[" + _canonical_ipv6(host) + "]"
         except ValueError:
             raise ValueError("origin host is not a valid IPv6 address") from None
     else:
