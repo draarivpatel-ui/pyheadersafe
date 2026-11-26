@@ -9,7 +9,7 @@ description = "Zero-dependency HTTP security headers, CSP, CORS and cookie harde
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
-authors = [{ name = "draarivpatel-ui" }]
+authors = [{ name = "pyheadersafe contributors" }]
 keywords = ["security", "http", "headers", "csp", "cors", "cookies", "wsgi", "asgi"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -32,7 +32,6 @@ dev = []
 
 [project.urls]
 Homepage = "https://pypi.org/project/pyheadersafe/"
-Issues = "https://github.com/draarivpatel-ui/pyheadersafe/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]

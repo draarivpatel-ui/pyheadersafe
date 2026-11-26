@@ -76,6 +76,28 @@ class WSGITests(unittest.TestCase):
         self.assertEqual(len(vary), 1)
         self.assertEqual(vary[0].count("Origin"), 1)
 
+    def test_vary_deduplicated_case_insensitively(self):
+        result = wsgi_capture(
+            PyHeaderSafeWSGI(wsgi_app([("VARY", "origin"), ("Vary", "accept-encoding, ORIGIN")]))
+        )
+        vary = [v for n, v in result["headers"] if n.lower() == "vary"]
+        self.assertEqual(len(vary), 1)
+        self.assertEqual(vary[0].lower().count("origin"), 1)
+
+    def test_multiple_set_cookie_headers_are_preserved(self):
+        result = wsgi_capture(
+            PyHeaderSafeWSGI(wsgi_app([("Set-Cookie", "a=1; Secure"), ("Set-Cookie", "b=2; Secure")]))
+        )
+        values = [v for n, v in result["headers"] if n.lower() == "set-cookie"]
+        self.assertEqual(values, ["a=1; Secure", "b=2; Secure"])
+
+    def test_security_header_case_insensitive_duplicate_suppression(self):
+        result = wsgi_capture(
+            PyHeaderSafeWSGI(wsgi_app([("x-frame-options", "SAMEORIGIN")]))
+        )
+        values = [v for n, v in result["headers"] if n.lower() == "x-frame-options"]
+        self.assertEqual(values, ["SAMEORIGIN"])
+
     def test_rejects_crlf_from_app(self):
         wrapped = PyHeaderSafeWSGI(wsgi_app([("X-Evil", "bad\r\nX: 1")]))
         with self.assertRaises(HeaderValidationError):
@@ -165,6 +187,22 @@ class ASGITests(unittest.TestCase):
         vary = [v for n, v in sent[0]["headers"] if n.lower() == b"vary"]
         self.assertEqual(len(vary), 1)
         self.assertEqual(vary[0].lower().count(b"origin"), 1)
+
+    def test_multiple_set_cookie_headers_are_preserved(self):
+        sent = asgi_capture(
+            PyHeaderSafeASGI(
+                asgi_app([(b"set-cookie", b"a=1; Secure"), (b"set-cookie", b"b=2; Secure")])
+            )
+        )
+        values = [v for n, v in sent[0]["headers"] if n.lower() == b"set-cookie"]
+        self.assertEqual(values, [b"a=1; Secure", b"b=2; Secure"])
+
+    def test_security_header_case_insensitive_duplicate_suppression(self):
+        sent = asgi_capture(
+            PyHeaderSafeASGI(asgi_app([(b"X-Frame-Options", b"SAMEORIGIN")]))
+        )
+        values = [v for n, v in sent[0]["headers"] if n.lower() == b"x-frame-options"]
+        self.assertEqual(values, [b"SAMEORIGIN"])
 
     def test_rejects_crlf_from_app(self):
         wrapped = PyHeaderSafeASGI(asgi_app([(b"x-evil", b"bad\r\nX: 1")]))

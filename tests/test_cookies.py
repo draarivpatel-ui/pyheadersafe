@@ -68,7 +68,7 @@ class CookieValidationTests(unittest.TestCase):
 
     def test_unicode_name(self):
         with self.assertRaises(CookieError):
-            serialize_cookie("café", "value")
+            serialize_cookie("caf\u00e9", "value")
 
     def test_invalid_value(self):
         for value in ("a b", "a;b", "a,b", 'a"b', "a\\b", "a\r\nb", "a\x00b"):

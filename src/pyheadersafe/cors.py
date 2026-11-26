@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import FrozenSet, Iterable, Mapping, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
@@ -18,6 +19,7 @@ __all__ = [
 
 _SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*$")
 _HOST_RE = re.compile(r"^[a-z0-9.-]+$")
+_TOKEN_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 
 
@@ -58,8 +60,6 @@ def normalize_origin(origin: str) -> str:
     """
     if not isinstance(origin, str):
         raise ValueError("origin must be a string")
-    if not isinstance(origin, str):
-        raise ValueError("origin must be a string")
     if origin != origin.strip() or any(ch.isspace() for ch in origin):
         raise ValueError("origin contains whitespace")
     value = origin
@@ -83,12 +83,25 @@ def normalize_origin(origin: str) -> str:
     if not parts.hostname:
         raise ValueError("origin has no host")
     host = parts.hostname.lower()
-    if not _HOST_RE.match(host):
-        raise ValueError("origin host contains unsupported characters")
-    if host.endswith("."):
-        host = host[:-1]
-    if not host or ".." in host:
-        raise ValueError("origin host is malformed")
+    if ":" in host:
+        # Bracketed IPv6 literal. urlsplit stops reading the host at the
+        # closing bracket, so "[::1].evil.com" would otherwise normalize to
+        # the trusted literal. Require the netloc to be exactly one bracketed
+        # address with an optional port, then serialize the canonical
+        # compressed lowercase form.
+        if "%" in host or not re.match(r"^\[[0-9A-Fa-f:.]+\](?::[0-9]*)?$", parts.netloc):
+            raise ValueError("origin host is malformed")
+        try:
+            host = "[" + ipaddress.IPv6Address(host).compressed + "]"
+        except ValueError:
+            raise ValueError("origin host is not a valid IPv6 address") from None
+    else:
+        if not _HOST_RE.match(host):
+            raise ValueError("origin host contains unsupported characters")
+        if host.endswith("."):
+            host = host[:-1]
+        if not host or ".." in host:
+            raise ValueError("origin host is malformed")
     try:
         port = parts.port
     except ValueError as exc:
@@ -154,10 +167,46 @@ class CORSPolicy:
         for value in values:
             if not isinstance(value, str) or not value:
                 raise CORSConfigError("CORS %s must be a non-empty string" % label)
-            if any(ch in value for ch in "\r\n\x00;"):
-                raise CORSConfigError("CORS %s contains an unsafe character" % label)
+            if not _TOKEN_RE.match(value):
+                raise CORSConfigError("CORS %s must be an RFC 9110 token" % label)
             checked.append(value)
         return tuple(checked)
+
+    def _accepted_requested_headers(
+        self, requested_headers: Iterable[str]
+    ) -> Tuple[str, ...]:
+        """Return requested headers that the configured allowlist permits.
+
+        Browsers send Access-Control-Request-Headers on preflight. Reflecting
+        that value without checking it would turn the allowlist into a
+        wildcard, so only names configured in ``allow_headers`` survive, in
+        their configured spelling. Malformed names are dropped instead of
+        being reflected or raising, because the value is attacker controlled.
+        """
+        if isinstance(requested_headers, str):
+            items = requested_headers.split(",")
+        else:
+            try:
+                items = list(requested_headers)
+            except TypeError:
+                return ()
+        allowed = {}
+        for header in self.allow_headers:
+            allowed.setdefault(header.lower(), header)
+        accepted = []
+        seen = set()
+        for item in items:
+            if not isinstance(item, str):
+                continue
+            name = item.strip()
+            if not name or not _TOKEN_RE.match(name):
+                continue
+            lowered = name.lower()
+            if lowered not in allowed or lowered in seen:
+                continue
+            seen.add(lowered)
+            accepted.append(allowed[lowered])
+        return tuple(accepted)
 
     @property
     def origins(self) -> FrozenSet[str]:
@@ -197,8 +246,12 @@ class CORSPolicy:
             headers["Access-Control-Expose-Headers"] = ", ".join(self.expose_headers)
         if preflight:
             headers["Access-Control-Allow-Methods"] = ", ".join(self.allow_methods)
-            requested = tuple(requested_headers or ())
-            headers["Access-Control-Allow-Headers"] = ", ".join(requested or self.allow_headers)
+            if requested_headers is None:
+                requested = self.allow_headers
+            else:
+                requested = self._accepted_requested_headers(requested_headers)
+            if requested:
+                headers["Access-Control-Allow-Headers"] = ", ".join(requested)
             headers["Access-Control-Max-Age"] = str(self.max_age)
 
         for name, value in headers.items():

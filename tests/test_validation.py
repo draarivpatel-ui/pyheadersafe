@@ -46,7 +46,7 @@ class HeaderNameTests(unittest.TestCase):
         self.assertFalse(is_valid_header_name("X:Test"))
 
     def test_unicode_name(self):
-        self.assertFalse(is_valid_header_name("X-é"))
+        self.assertFalse(is_valid_header_name("X-\u00e9"))
 
     def test_too_long_name(self):
         self.assertFalse(is_valid_header_name("A" * (MAX_HEADER_NAME_LENGTH + 1)))
@@ -84,11 +84,11 @@ class HeaderValueTests(unittest.TestCase):
         self.assertEqual(validate_header_value("a\tb"), "a\tb")
 
     def test_printable_latin1_allowed(self):
-        self.assertEqual(validate_header_value("café"), "café")
+        self.assertEqual(validate_header_value("caf\u00e9"), "caf\u00e9")
 
     def test_non_latin1_rejected(self):
         with self.assertRaises(HeaderValidationError):
-            validate_header_value("caf漢")
+            validate_header_value("caf\u6f22")
 
     def test_non_string_value(self):
         self.assertFalse(is_valid_header_value(42))

@@ -41,6 +41,7 @@ _FETCH_DIRECTIVES = frozenset(
     )
 )
 _VALUE_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z:/?=@\-\[\]()'\"_,]+$")
+_NONCE_RE = re.compile(r"^[A-Za-z0-9+/=_-]+$")
 
 
 class CSPValidationError(HeaderValidationError):
@@ -89,7 +90,10 @@ class CSPBuilder:
             raise CSPValidationError("CSP source token must not contain control characters")
         if not _VALUE_RE.match(token):
             raise CSPValidationError("CSP source token contains unsupported characters")
-        if token in _UNSAFE_KEYWORDS and token not in self._allowed_unsafe.get(directive, set()):
+        # CSP compares keyword sources ASCII case-insensitively, so
+        # "'Unsafe-Inline'" is just as dangerous as the lowercase spelling.
+        lowered = token.lower()
+        if lowered in _UNSAFE_KEYWORDS and lowered not in self._allowed_unsafe.get(directive, set()):
             raise CSPValidationError(
                 "unsafe CSP keyword %s requires allow_unsafe()" % token
             )
@@ -115,17 +119,28 @@ class CSPBuilder:
         return self
 
     def allow_unsafe(self, directive: str, keyword: str) -> "CSPBuilder":
-        """Explicitly permit one unsafe keyword in one directive."""
+        """Explicitly permit one unsafe keyword in one directive.
+
+        The keyword is matched case-insensitively, mirroring how a browser
+        compares CSP keyword sources.
+        """
         name = self._check_directive(directive)
-        if keyword not in _UNSAFE_KEYWORDS:
+        if not isinstance(keyword, str) or keyword.lower() not in _UNSAFE_KEYWORDS:
             raise CSPValidationError("unknown unsafe CSP keyword")
-        self._allowed_unsafe.setdefault(name, set()).add(keyword)
+        self._allowed_unsafe.setdefault(name, set()).add(keyword.lower())
         return self
 
     def use_nonce(self, nonce: str, *directives: str) -> "CSPBuilder":
-        """Add a nonce source to selected fetch directives."""
+        """Add a nonce source to selected fetch directives.
+
+        The nonce must be base64 or base64url text, the only shape the CSP
+        grammar recognises inside a nonce source. Quotes, separators and
+        whitespace are rejected so the policy cannot be reshaped.
+        """
         if not isinstance(nonce, str) or not nonce:
             raise CSPValidationError("nonce must be a non-empty string")
+        if len(nonce) > 256 or not _NONCE_RE.match(nonce):
+            raise CSPValidationError("nonce must be base64 or base64url text")
         token = "'nonce-" + nonce + "'"
         targets = directives or ("script-src", "style-src")
         for name in targets:

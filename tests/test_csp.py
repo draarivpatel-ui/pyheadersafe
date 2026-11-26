@@ -155,6 +155,28 @@ class CSPInjectionTests(unittest.TestCase):
         with self.assertRaises(CSPValidationError):
             CSPBuilder().allow_unsafe("script-src", "'safe-inline'")
 
+    def test_unsafe_keywords_are_case_insensitive(self):
+        for keyword in (
+            "'UNSAFE-INLINE'",
+            "'Unsafe-Inline'",
+            "'UNSAFE-EVAL'",
+            "'UnSaFe-EvAl'",
+            "'UNSAFE-HASHES'",
+        ):
+            with self.subTest(keyword=keyword), self.assertRaises(CSPValidationError):
+                CSPBuilder().add("script-src", keyword)
+
+    def test_unsafe_opt_in_is_case_insensitive(self):
+        builder = CSPBuilder().allow_unsafe("script-src", "'UNSAFE-INLINE'")
+        policy = builder.add("script-src", "'unsafe-inline'").build()
+        self.assertIn("'unsafe-inline'", policy)
+        builder.add("script-src", "'Unsafe-Inline'")
+
+    def test_unsafe_opt_in_does_not_leak_to_other_directives(self):
+        builder = CSPBuilder().allow_unsafe("script-src", "'UNSAFE-EVAL'")
+        with self.assertRaises(CSPValidationError):
+            builder.add("style-src", "'unsafe-eval'")
+
 
 class CSPFeatureTests(unittest.TestCase):
     def test_strict_dynamic(self):
@@ -182,6 +204,17 @@ class CSPFeatureTests(unittest.TestCase):
     def test_use_nonce_empty(self):
         with self.assertRaises(CSPValidationError):
             CSPBuilder().use_nonce("")
+
+    def test_use_nonce_accepts_base64_and_base64url_text(self):
+        for nonce in ("abc123", "a+b/c=", "a-_b="):
+            with self.subTest(nonce=nonce):
+                policy = CSPBuilder().use_nonce(nonce, "script-src").build()
+                self.assertEqual(policy, "script-src 'nonce-%s'" % nonce)
+
+    def test_use_nonce_rejects_characters_outside_the_grammar(self):
+        for nonce in ("a'b", 'a"b', "a b", "a;b", "a\\b", "a,b", "\u010a"):
+            with self.subTest(nonce=nonce), self.assertRaises(CSPValidationError):
+                CSPBuilder().use_nonce(nonce)
 
     def test_report_to(self):
         self.assertEqual(

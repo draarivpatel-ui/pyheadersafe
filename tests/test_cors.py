@@ -77,6 +77,29 @@ class NormalizeOriginTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_origin(None)
 
+    def test_ipv6_origin_normalized(self):
+        self.assertEqual(normalize_origin("http://[::1]:8080"), "http://[::1]:8080")
+        self.assertEqual(normalize_origin("HTTP://[2001:DB8::1]:80"), "http://[2001:db8::1]")
+        self.assertEqual(normalize_origin("https://[::1]:443"), "https://[::1]")
+
+    def test_ipv4_mapped_ipv6_is_canonicalized(self):
+        self.assertEqual(
+            normalize_origin("http://[::ffff:127.0.0.1]"),
+            "http://[::ffff:7f00:1]",
+        )
+
+    def test_unbracketed_ipv6_rejected(self):
+        with self.assertRaises(ValueError):
+            normalize_origin("https://::1")
+
+    def test_ipv6_zone_identifier_rejected(self):
+        with self.assertRaises(ValueError):
+            normalize_origin("http://[fe80::1%25eth0]")
+
+    def test_ipv6_lookalike_rejected(self):
+        with self.assertRaises(ValueError):
+            normalize_origin("http://[::1].evil.com")
+
 
 class PolicyConfigTests(unittest.TestCase):
     def test_exact_origin(self):
@@ -113,8 +136,14 @@ class PolicyConfigTests(unittest.TestCase):
             CORSPolicy(allow_methods=["GET\r\nX: 1"])
 
     def test_bad_header_rejected(self):
-        with self.assertRaises(CORSConfigError):
-            CORSPolicy(allow_headers=["X\r\nX: 1"])
+        for header in ("X\r\nX: 1", "Content Type", "X-Evil: 1", "X;Y"):
+            with self.subTest(header=header), self.assertRaises(CORSConfigError):
+                CORSPolicy(allow_headers=[header])
+
+    def test_bad_method_rejected_with_spaces_or_colons(self):
+        for method in ("GET POST", "GET:POST", "GET;POST"):
+            with self.subTest(method=method), self.assertRaises(CORSConfigError):
+                CORSPolicy(allow_methods=[method])
 
     def test_bad_max_age_rejected(self):
         with self.assertRaises(CORSConfigError):
@@ -191,9 +220,57 @@ class EvaluationTests(unittest.TestCase):
         self.assertIn("Access-Control-Allow-Headers", result.headers)
         self.assertIn("Access-Control-Max-Age", result.headers)
 
-    def test_preflight_requested_headers_echoed(self):
-        result = self.policy.evaluate("https://example.com", "OPTIONS", ["X-Custom"])
+    def test_preflight_requested_headers_are_filtered_by_the_allowlist(self):
+        policy = CORSPolicy(
+            allow_origins=["https://example.com"],
+            allow_headers=("Content-Type", "X-Custom"),
+        )
+        result = policy.evaluate("https://example.com", "OPTIONS", ["X-Custom", "X-Evil"])
         self.assertEqual(result.headers["Access-Control-Allow-Headers"], "X-Custom")
+
+    def test_preflight_does_not_reflect_unconfigured_headers(self):
+        result = self.policy.evaluate("https://example.com", "OPTIONS", ["X-Custom"])
+        self.assertTrue(result.allowed)
+        self.assertNotIn("Access-Control-Allow-Headers", result.headers)
+
+    def test_preflight_reflects_configured_header_case_insensitively(self):
+        result = self.policy.evaluate(
+            "https://example.com", "OPTIONS", ["content-type", "AUTHORIZATION"]
+        )
+        self.assertEqual(
+            result.headers["Access-Control-Allow-Headers"], "Content-Type, Authorization"
+        )
+
+    def test_preflight_accepts_a_comma_separated_string(self):
+        result = self.policy.evaluate(
+            "https://example.com", "OPTIONS", "Content-Type, Authorization"
+        )
+        self.assertEqual(
+            result.headers["Access-Control-Allow-Headers"], "Content-Type, Authorization"
+        )
+
+    def test_preflight_drops_crlf_and_tab_names_without_raising(self):
+        for header in ("X\r\nInjected: 1", "X\tY", "X Y"):
+            with self.subTest(header=header):
+                result = self.policy.evaluate("https://example.com", "OPTIONS", [header])
+                self.assertTrue(result.allowed)
+                self.assertNotIn("Access-Control-Allow-Headers", result.headers)
+
+    def test_preflight_empty_requested_headers_omits_allow_headers(self):
+        result = self.policy.evaluate("https://example.com", "OPTIONS", [])
+        self.assertTrue(result.allowed)
+        self.assertNotIn("Access-Control-Allow-Headers", result.headers)
+
+    def test_preflight_without_requested_headers_uses_the_allowlist(self):
+        result = self.policy.evaluate("https://example.com", "OPTIONS")
+        self.assertEqual(
+            result.headers["Access-Control-Allow-Headers"], "Content-Type, Authorization"
+        )
+
+    def test_ipv6_policy_matches_canonical_origin(self):
+        policy = CORSPolicy(allow_origins=["http://[::1]:8080"])
+        self.assertTrue(policy.evaluate("HTTP://[0:0:0:0:0:0:0:1]:8080").allowed)
+        self.assertFalse(policy.evaluate("http://[::1]:8081").allowed)
 
     def test_preflight_denied_has_no_allow_headers(self):
         result = self.policy.evaluate("https://evil.example", "OPTIONS")
