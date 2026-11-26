@@ -32,7 +32,8 @@ def _canonical_ipv6(value: str) -> str:
     from the exploded representation instead of depending on stdlib version
     behavior.
     """
-    groups = [int(part, 16) for part in ipaddress.IPv6Address(value).exploded.split(":")]
+    packed = ipaddress.IPv6Address(value).packed
+    groups = [(packed[index] << 8) | packed[index + 1] for index in range(0, 16, 2)]
     best_start = -1
     best_length = 0
     index = 0
