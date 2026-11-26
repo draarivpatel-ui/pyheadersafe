@@ -31,7 +31,9 @@ dependencies = []
 dev = []
 
 [project.urls]
-Homepage = "https://pypi.org/project/pyheadersafe/"
+Homepage = "https://github.com/draarivpatel-ui/pyheadersafe"
+Repository = "https://github.com/draarivpatel-ui/pyheadersafe"
+Issues = "https://github.com/draarivpatel-ui/pyheadersafe/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
