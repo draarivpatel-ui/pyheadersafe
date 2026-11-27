@@ -1,5 +1,7 @@
 # pyheadersafe
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/draarivpatel-ui/pyheadersafe/badge)](https://scorecard.dev/viewer/?uri=github.com/draarivpatel-ui/pyheadersafe)
+
 Zero-dependency HTTP security header, CSP, CORS and cookie hardening for Python web applications.
 
 `pyheadersafe` is a pure-stdlib library for Python 3.9 and newer. It validates every header name and value before emission, builds strict security header sets, generates cryptographic CSP nonces, evaluates CORS origins with exact matching, serializes hardened cookies, and provides WSGI and ASGI 3.0 middleware adapters.
