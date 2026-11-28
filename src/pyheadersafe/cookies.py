@@ -101,14 +101,15 @@ def serialize_cookie(
     checked_value = _validate_value(checked_name, value)
     parts = [checked_name + "=" + checked_value]
 
-    if checked_name.startswith("__Host-"):
+    prefix_name = checked_name.lower()
+    if prefix_name.startswith("__host-"):
         if not secure:
             raise CookieError("__Host- cookies require Secure")
         if path != "/":
             raise CookieError("__Host- cookies require Path=/")
         if domain is not None:
             raise CookieError("__Host- cookies must not set Domain")
-    if checked_name.startswith("__Secure-") and not secure:
+    if prefix_name.startswith("__secure-") and not secure:
         raise CookieError("__Secure- cookies require Secure")
 
     if domain is not None:

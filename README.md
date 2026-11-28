@@ -16,7 +16,7 @@ No runtime dependencies. The wheel includes a `py.typed` marker for type checker
 
 ## Verified test count
 
-The offline `unittest` suite passes **233 tests** on Python 3.9:
+The offline `unittest` suite passes **237 tests** on Python 3.9:
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests

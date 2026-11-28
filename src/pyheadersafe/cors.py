@@ -131,9 +131,7 @@ def normalize_origin(origin: str) -> str:
     else:
         if not _HOST_RE.match(host):
             raise ValueError("origin host contains unsupported characters")
-        if host.endswith("."):
-            host = host[:-1]
-        if not host or ".." in host:
+        if host == "." or ".." in host:
             raise ValueError("origin host is malformed")
     try:
         port = parts.port

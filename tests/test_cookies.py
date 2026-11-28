@@ -137,6 +137,18 @@ class PrefixTests(unittest.TestCase):
             serialize_cookie("__Host-session", "abc", domain="example.com")
         self.assertIn("Domain", str(ctx.exception))
 
+    def test_host_prefix_case_insensitive_requires_secure(self):
+        for name in ("__host-session", "__HOST-session", "__Host-session"):
+            with self.subTest(name=name), self.assertRaises(CookieError) as ctx:
+                serialize_cookie(name, "abc", secure=False)
+            self.assertIn("Secure", str(ctx.exception))
+
+    def test_host_prefix_case_insensitive_requires_root_path_and_no_domain(self):
+        with self.assertRaises(CookieError):
+            serialize_cookie("__host-session", "abc", path="/app")
+        with self.assertRaises(CookieError):
+            serialize_cookie("__HOST-session", "abc", domain="example.com")
+
     def test_secure_prefix_valid(self):
         cookie = serialize_cookie("__Secure-session", "abc")
         self.assertIn("Secure", cookie)
@@ -145,6 +157,12 @@ class PrefixTests(unittest.TestCase):
         with self.assertRaises(CookieError) as ctx:
             serialize_cookie("__Secure-session", "abc", secure=False)
         self.assertIn("Secure", str(ctx.exception))
+
+    def test_secure_prefix_case_insensitive_requires_secure(self):
+        for name in ("__secure-session", "__SECURE-session", "__Secure-session"):
+            with self.subTest(name=name), self.assertRaises(CookieError) as ctx:
+                serialize_cookie(name, "abc", secure=False)
+            self.assertIn("Secure", str(ctx.exception))
 
     def test_secure_prefix_allows_domain_and_path(self):
         cookie = serialize_cookie("__Secure-session", "abc", domain="example.com", path="/app")

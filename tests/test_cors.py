@@ -25,8 +25,8 @@ class NormalizeOriginTests(unittest.TestCase):
     def test_scheme_matters(self):
         self.assertNotEqual(normalize_origin("http://example.com"), normalize_origin("https://example.com"))
 
-    def test_trailing_dot_normalized(self):
-        self.assertEqual(normalize_origin("https://example.com."), "https://example.com")
+    def test_trailing_dot_preserved_as_distinct_origin(self):
+        self.assertEqual(normalize_origin("https://example.com."), "https://example.com.")
 
     def test_trailing_slash_accepted(self):
         self.assertEqual(normalize_origin("https://example.com/"), "https://example.com")
@@ -201,6 +201,11 @@ class EvaluationTests(unittest.TestCase):
 
     def test_default_port_match(self):
         self.assertTrue(self.policy.evaluate("https://example.com:443").allowed)
+
+    def test_trailing_dot_origin_denied(self):
+        result = self.policy.evaluate("https://example.com.")
+        self.assertFalse(result.allowed)
+        self.assertNotIn("Access-Control-Allow-Origin", result.headers)
 
     def test_case_insensitive_origin(self):
         self.assertTrue(self.policy.evaluate("HTTPS://EXAMPLE.COM").allowed)
